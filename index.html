@@ -39,6 +39,16 @@
 
         <section class="block">
           <h2>尺寸</h2>
+          <label class="row size-scope-row" for="sizeScope">
+            <span>套用到</span>
+            <select id="sizeScope">
+              <option value="current">目前圖片</option>
+              <option value="selected" disabled>已勾選的 0 張</option>
+            </select>
+          </label>
+          <div class="keep-size-row">
+            <button type="button" class="btn btn-ghost" id="keepSize" disabled>保持原尺寸</button>
+          </div>
           <div class="row">
             <label for="scaleSlider">縮放比例</label>
             <div class="inline-input">
@@ -73,6 +83,14 @@
             <button type="button" class="btn btn-ghost" data-scale="48">48%</button>
             <button type="button" class="btn btn-ghost" data-scale="100">100%</button>
           </div>
+          <div class="quick-width" role="group" aria-labelledby="quickWidthLabel">
+            <span class="quick-width-label" id="quickWidthLabel">快捷寬度</span>
+            <div class="preset-row">
+              <button type="button" class="btn btn-ghost quick-width-primary" data-width="700" disabled>700 px</button>
+              <button type="button" class="btn btn-ghost quick-width-primary" data-width="1440" disabled>1440 px</button>
+              <button type="button" class="btn btn-ghost" data-width="900" disabled>900 px</button>
+            </div>
+          </div>
           <p class="dim-info" id="dimInfo">—</p>
         </section>
 
@@ -87,7 +105,7 @@
             <label for="qualitySlider">壓縮品質</label>
             <output id="qualityValue">92</output>
           </div>
-          <input type="range" id="qualitySlider" min="60" max="100" value="92" step="1" />
+          <input type="range" id="qualitySlider" min="1" max="100" value="92" step="1" />
           <div class="preset-row compress-presets">
             <button type="button" class="btn btn-ghost active" data-quality="92" data-preset="high">92%</button>
             <button type="button" class="btn btn-ghost" data-quality="85" data-preset="balance">85%</button>
@@ -115,7 +133,11 @@
             <dt>節省</dt>
             <dd id="savings">—</dd>
           </dl>
-          <p class="hint" id="estimateHint">調整滑桿後會自動試算</p>
+          <p class="hint" id="estimateHint" aria-live="polite">調整滑桿後會自動試算</p>
+          <label class="checkbox" id="keepOriginalRow" hidden>
+            <input type="checkbox" id="keepOriginal" />
+            此圖較小時保留原檔
+          </label>
         </section>
 
         <section class="block actions">

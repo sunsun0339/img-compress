@@ -4,6 +4,7 @@
 
 const ZOOM_STEPS = [25, 50, 75, 100, 125, 150, 200, 300, 400];
 const PREVIEW_MAX_EDGE = 1200;
+const originalResize = { w: { factor: 1 }, h: { factor: 1 } };
 
 const state = {
   files: [],
@@ -11,8 +12,6 @@ const state = {
   format: "image/jpeg",
   quality: 0.92,
   scale: 100,
-  targetWidth: 0,
-  targetHeight: 0,
   naturalWidth: 0,
   naturalHeight: 0,
   lockAspect: true,
@@ -27,6 +26,7 @@ const state = {
     output: { x: 0, y: 0 },
   },
   estimateToken: 0,
+  previewToken: 0,
   updatingInputs: false,
   needsCentering: true,
 };
@@ -53,6 +53,11 @@ const scaleInput = $("scaleInput");
 const widthInput = $("widthInput");
 const heightInput = $("heightInput");
 const lockAspectCheck = $("lockAspect");
+const sizeScope = $("sizeScope");
+const keepSize = $("keepSize");
+const quickWidths = document.querySelectorAll("[data-width]");
+const keepOriginalRow = $("keepOriginalRow");
+const keepOriginal = $("keepOriginal");
 const qualitySlider = $("qualitySlider");
 const qualityValue = $("qualityValue");
 const qualityRow = $("qualityRow");
@@ -159,12 +164,15 @@ function updateDownloadMenuLabels() {
   }
   if (fileSelectionCount) {
     fileSelectionCount.textContent =
-      total > 0 ? `已選 ${n || total} / 共 ${total}` : "";
+      total > 0 ? `已選 ${n} / 共 ${total}` : "";
   }
   if (selectAllFilesCheck && total > 0) {
     selectAllFilesCheck.checked = n === total;
     selectAllFilesCheck.indeterminate = n > 0 && n < total;
   }
+  sizeScope.options[1].textContent = `已勾選的 ${n} 張`;
+  sizeScope.options[1].disabled = n === 0;
+  if (n === 0) sizeScope.value = "current";
 }
 
 function isFocused(el) {
@@ -175,77 +183,44 @@ function parsePositive(raw) {
   const s = String(raw).trim().replace(/,/g, "");
   if (s === "" || s === "-" || s === ".") return null;
   const n = Number(s);
-  return Number.isFinite(n) ? n : null;
+  return Number.isFinite(n) && n > 0 ? n : null;
 }
 
-function aspectRatio() {
-  return state.naturalHeight / state.naturalWidth || 1;
-}
-
-function dimensionsForImage(naturalW, naturalH, customScale) {
-  if (!naturalW || !naturalH) return { w: 1, h: 1 };
-  const scale = customScale !== undefined ? customScale : state.scale;
-  if (state.lockAspect) {
-    const ratio = scale / 100;
-    return {
-      w: Math.max(1, Math.round(naturalW * ratio)),
-      h: Math.max(1, Math.round(naturalH * ratio)),
-    };
-  }
-  const activeEntry = getActiveEntry();
-  const isActive = activeEntry && activeEntry.naturalWidth === naturalW && activeEntry.naturalHeight === naturalH;
-  if (isActive && state.targetWidth && state.targetHeight) {
-    const scaleX = state.targetWidth / state.naturalWidth;
-    const scaleY = state.targetHeight / state.naturalHeight;
-    return {
-      w: Math.max(1, Math.round(naturalW * scaleX)),
-      h: Math.max(1, Math.round(naturalH * scaleY)),
-    };
-  }
-  const ratio = scale / 100;
-  return {
-    w: Math.max(1, Math.round(naturalW * ratio)),
-    h: Math.max(1, Math.round(naturalH * ratio)),
+function dimensionsForImage(entry) {
+  if (!entry?.naturalWidth || !entry.naturalHeight) return { w: 0, h: 0 };
+  const natural = { w: entry.naturalWidth, h: entry.naturalHeight };
+  const dimension = (axis) => {
+    const rule = entry.resize[axis];
+    const pixels = rule.factor !== undefined
+      ? natural[axis] * rule.factor
+      : rule.pixels * natural[axis] / natural[rule.axis];
+    return Math.max(1, Math.round(pixels));
   };
-}
-
-function outputDimensions() {
-  return dimensionsForImage(state.naturalWidth, state.naturalHeight);
-}
-
-function syncScaleFromDimensions() {
-  if (!state.naturalWidth) return;
-  state.scale = (state.targetWidth / state.naturalWidth) * 100;
-  const entry = getActiveEntry();
-  if (entry) {
-    entry.scale = state.scale;
-  }
-}
-
-function syncDimensionsFromScale() {
-  if (!state.naturalWidth) return;
-  const ratio = state.scale / 100;
-  state.targetWidth = Math.max(1, Math.round(state.naturalWidth * ratio));
-  state.targetHeight = Math.max(1, Math.round(state.naturalHeight * ratio));
+  return { w: dimension("w"), h: dimension("h") };
 }
 
 function updateDimensionInputs() {
+  const entry = getActiveEntry();
+  const ready = Boolean(entry?.naturalWidth);
+  const { w, h } = ready ? dimensionsForImage(entry) : { w: "", h: "" };
+  state.scale = ready ? (w / entry.naturalWidth) * 100 : 100;
+  const ratio = entry?.resize.w.factor;
+  const shownScale = ratio !== undefined ? ratio * 100 : state.scale;
+
   state.updatingInputs = true;
-  scaleSlider.value = state.scale;
-  if (!isFocused(scaleInput)) {
-    scaleInput.value = String(Math.round(state.scale));
-  }
-  if (!isFocused(widthInput)) {
-    widthInput.value = state.targetWidth ? String(state.targetWidth) : "";
-  }
-  if (!isFocused(heightInput)) {
-    heightInput.value = state.targetHeight ? String(state.targetHeight) : "";
-  }
+  scaleSlider.value = shownScale;
+  if (!isFocused(scaleInput)) scaleInput.value = String(Math.round(shownScale * 10) / 10);
+  if (!isFocused(widthInput)) widthInput.value = w;
+  if (!isFocused(heightInput)) heightInput.value = h;
+  keepSize.classList.toggle("active", entry?.resize === originalResize);
+  keepSize.disabled = !ready;
+  quickWidths.forEach((btn) => { btn.disabled = !ready; });
   state.updatingInputs = false;
 }
 
 function updateDimInfo() {
-  const { w, h } = outputDimensions();
+  const { w, h } = dimensionsForImage(getActiveEntry());
+  if (!w || !h) return;
   dimInfo.textContent = `原始 ${state.naturalWidth}×${state.naturalHeight} → 輸出 ${w}×${h}（${Math.round(state.scale)}%）`;
   previewBadge.textContent = `${w} × ${h} px`;
   originalPaneSize.textContent = `${state.naturalWidth}×${state.naturalHeight}`;
@@ -544,9 +519,11 @@ async function decodeCompressedPreview(scaledCanvas) {
   }
 }
 
-async function drawOutputPreview(pane, previewSource, w, h) {
+async function drawOutputPreview(pane, previewSource, w, h, token) {
   const scaled = await renderToCanvas(previewSource, w, h);
+  if (token !== state.previewToken) return;
   const previewImage = await decodeCompressedPreview(scaled);
+  if (token !== state.previewToken) return;
   const { canvas } = getPaneElements(pane);
   canvas.width = w;
   canvas.height = h;
@@ -558,12 +535,20 @@ async function drawOutputPreview(pane, previewSource, w, h) {
   }
 }
 
-async function processImage(entry) {
+async function processImage(entry, useOriginal = false) {
   const source = await ensureFullSource(entry);
-  const { w, h } = dimensionsForImage(entry.naturalWidth, entry.naturalHeight, entry.scale);
-  const canvas = await renderToCanvas(source, w, h, entry.format);
-  const blob = await canvasToBlob(canvas, entry.format, entry.quality);
-  return { blob, width: w, height: h, canvas };
+  const { w, h } = dimensionsForImage(entry);
+  const { format, quality } = entry;
+  const canvas = await renderToCanvas(source, w, h, format);
+  const encoded = await canvasToBlob(canvas, format, quality);
+  if (!encoded || encoded.type !== format) {
+    throw new Error("瀏覽器無法以指定尺寸或格式編碼");
+  }
+  const originalIsSmaller = encoded.size > entry.size
+    && format === entry.file.type
+    && w === entry.naturalWidth && h === entry.naturalHeight;
+  const blob = useOriginal && originalIsSmaller && entry.keepOriginal ? entry.file : encoded;
+  return { blob, originalIsSmaller };
 }
 
 function invalidateCache() {
@@ -644,7 +629,7 @@ function syncOutputFromOriginal() {
   if (!isLinkedCompare()) return;
   const origW = state.naturalWidth;
   const origH = state.naturalHeight;
-  const { w: outW, h: outH } = outputDimensions();
+  const { w: outW, h: outH } = dimensionsForImage(getActiveEntry());
   if (!origW || !outW) return;
 
   const { viewport: origVp, canvas: origCanvas } = getPaneElements("original");
@@ -673,7 +658,7 @@ function syncOriginalFromOutput() {
   if (!isLinkedCompare()) return;
   const origW = state.naturalWidth;
   const origH = state.naturalHeight;
-  const { w: outW, h: outH } = outputDimensions();
+  const { w: outW, h: outH } = dimensionsForImage(getActiveEntry());
   if (!origW || !outW) return;
 
   const { viewport: origVp, canvas: origCanvas } = getPaneElements("original");
@@ -935,6 +920,13 @@ function removeFile(id) {
     state.activeIndex = 0;
     state.naturalWidth = 0;
     state.naturalHeight = 0;
+    state.previewToken += 1;
+    updateDimensionInputs();
+    dimInfo.textContent = "—";
+    originalSize.textContent = "—";
+    previewBadge.textContent = "尚未載入圖片";
+    Object.values(PANE_META).forEach(({ canvas }) => { $(canvas).width = 0; });
+    scheduleEstimate();
     updateFileListUI();
     previewEmpty.hidden = false;
     singleToolbar.hidden = true;
@@ -957,14 +949,21 @@ async function selectFile(index) {
   const entry = getActiveEntry();
   if (!entry) return;
 
-  await ensureThumb(entry);
+  scheduleEstimate();
+  state.previewToken += 1;
+  try {
+    await ensureThumb(entry);
+  } catch (error) {
+    if (getActiveEntry() === entry) previewBadge.textContent = "無法讀取這張圖片";
+    console.error(error);
+    return;
+  }
+  if (getActiveEntry() !== entry) return;
   state.naturalWidth = entry.naturalWidth;
   state.naturalHeight = entry.naturalHeight;
-  state.scale = entry.scale;
   state.format = entry.format;
   state.quality = entry.quality;
 
-  syncDimensionsFromScale();
   updateDimensionInputs();
   updateFormatTabsUI();
   updateQualityUI();
@@ -977,18 +976,19 @@ async function selectFile(index) {
 }
 
 function schedulePreview(immediate = false) {
+  const token = ++state.previewToken;
   clearTimeout(previewDebounce);
+  if (previewRaf) cancelAnimationFrame(previewRaf);
   if (immediate) {
-    runPreview();
+    runPreview(token);
     return;
   }
   previewDebounce = setTimeout(() => {
-    if (previewRaf) cancelAnimationFrame(previewRaf);
-    previewRaf = requestAnimationFrame(() => runPreview());
+    previewRaf = requestAnimationFrame(() => runPreview(token));
   }, 80);
 }
 
-async function runPreview() {
+async function runPreview(token) {
   const entry = getActiveEntry();
   if (!entry) {
     previewEmpty.hidden = false;
@@ -999,9 +999,10 @@ async function runPreview() {
   try {
     const { source, width, height, naturalWidth, naturalHeight } =
       await loadPreviewSource(entry);
+    if (token !== state.previewToken) return;
     state.naturalWidth = naturalWidth;
     state.naturalHeight = naturalHeight;
-    const { w, h } = outputDimensions();
+    const { w, h } = dimensionsForImage(entry);
     updateDimInfo();
     originalSize.textContent = formatBytes(entry.size);
     previewEmpty.hidden = true;
@@ -1010,40 +1011,38 @@ async function runPreview() {
 
     if (state.compareMode) {
       drawToPane("original", source, width, height, true);  // skipSync = true
-      await drawOutputPreview("output", source, w, h);
+      await drawOutputPreview("output", source, w, h, token);
+      if (token !== state.previewToken) return;
       if (isLinkedCompare() && !state.needsCentering) syncOutputFromOriginal();  // output 畫完後才 sync
     } else {
-      await drawOutputPreview("single", source, w, h);
+      await drawOutputPreview("single", source, w, h, token);
     }
-    state.needsCentering = false;
+    if (token === state.previewToken) state.needsCentering = false;
   } catch (e) {
     console.error(e);
-    previewBadge.textContent = "預覽失敗";
+    if (token === state.previewToken) previewBadge.textContent = "預覽失敗";
   }
 }
 
 function scheduleEstimate() {
+  const token = ++state.estimateToken;
   clearTimeout(estimateTimer);
-  estimateTimer = setTimeout(runEstimate, 200);
+  keepOriginalRow.hidden = true;
+  estimatedSize.textContent = "—";
+  savings.textContent = "—";
+  savings.classList.remove("positive");
+  const entry = getActiveEntry();
+  estimateHint.textContent = entry ? "試算中…" : "載入圖片後即可試算";
+  estimateHint.classList.toggle("computing", Boolean(entry));
+  if (entry) estimateTimer = setTimeout(() => runEstimate(entry, token), 200);
 }
 
-async function runEstimate() {
-  const entry = getActiveEntry();
-  if (!entry) {
-    estimatedSize.textContent = "—";
-    savings.textContent = "—";
-    return;
-  }
-
-  const token = ++state.estimateToken;
-  estimateHint.textContent = "試算中…";
-  estimateHint.classList.add("computing");
-
+async function runEstimate(entry, token) {
   try {
-    const { blob } = await processImage(entry);
+    const { blob, originalIsSmaller } = await processImage(entry);
     if (token !== state.estimateToken) return;
 
-    const est = blob?.size ?? 0;
+    const est = blob.size;
     estimatedSize.textContent = formatBytes(est);
     const diff = entry.size - est;
     const pct = entry.size > 0 ? ((diff / entry.size) * 100).toFixed(0) : 0;
@@ -1052,23 +1051,29 @@ async function runEstimate() {
       savings.classList.add("positive");
     } else if (diff < 0) {
       savings.textContent = `約大 ${formatBytes(-diff)}`;
-      savings.classList.remove("positive");
     } else {
-      savings.textContent = "與原檔相近";
-      savings.classList.remove("positive");
+      savings.textContent = "與原檔大小相同";
     }
-    estimateHint.textContent = "依目前設定試編碼估算";
+    keepOriginal.checked = entry.keepOriginal;
+    keepOriginalRow.hidden = !originalIsSmaller;
+    estimateHint.textContent = diff < 0 && entry.format !== "image/png"
+      ? "輸出比原檔大，可試著降低壓縮品質。"
+      : "依目前設定試編碼估算";
   } catch {
-    estimatedSize.textContent = "—";
-    estimateHint.textContent = "試算失敗";
+    if (token === state.estimateToken) estimateHint.textContent = "試算失敗，請檢查尺寸與格式";
   } finally {
-    estimateHint.classList.remove("computing");
+    if (token === state.estimateToken) estimateHint.classList.remove("computing");
   }
 }
 
+keepOriginal.addEventListener("change", () => {
+  const entry = getActiveEntry();
+  if (entry) entry.keepOriginal = keepOriginal.checked;
+});
+
 async function exportOne(entry) {
-  const { blob } = await processImage(entry);
-  downloadBlob(blob, exportFileName(entry));
+  const { blob } = await processImage(entry, true);
+  downloadBlob(blob, blob === entry.file ? entry.name : exportFileName(entry));
 }
 
 async function exportEntries(entries, asZip = false) {
@@ -1086,9 +1091,10 @@ async function exportEntries(entries, asZip = false) {
 
     for (let i = 0; i < entries.length; i++) {
       downloadTrigger.textContent = `打包中… (${i + 1}/${entries.length})`;
-      const { blob } = await processImage(entries[i]);
-      const name = uniqueZipName(exportFileName(entries[i]), used);
-      zip.file(name, blob);
+      const entry = entries[i];
+      const { blob } = await processImage(entry, true);
+      const name = blob === entry.file ? entry.name : exportFileName(entry);
+      zip.file(uniqueZipName(name, used), blob);
     }
 
     const zipBlob = await zip.generateAsync({ type: "blob" });
@@ -1116,6 +1122,7 @@ async function addFiles(fileListLike) {
   if (!incoming.length) return;
 
   const wasEmpty = state.files.length === 0;
+  const resize = getActiveEntry()?.resize ?? originalResize;
   for (const file of incoming) {
     state.files.push({
       id: createEntryId(),
@@ -1129,7 +1136,8 @@ async function addFiles(fileListLike) {
       thumbHeight: 0,
       thumbSource: null,
       fullSource: null,
-      scale: state.scale,
+      resize,
+      keepOriginal: false,
       format: state.format,
       quality: state.quality,
     });
@@ -1144,82 +1152,59 @@ async function addFiles(fileListLike) {
   }
 }
 
-function applyScale(v, options = {}) {
-  const { refreshPreview = true } = options;
-  const clampedV = Math.min(200, Math.max(5, v));
-  const activeEntry = getActiveEntry();
-  const targets = activeEntry?.selected
-    ? state.files.filter((e) => e.selected)
-    : activeEntry ? [activeEntry] : [];
-
-  targets.forEach((e) => {
-    e.scale = clampedV;
-  });
-  state.scale = getActiveEntry()?.scale ?? clampedV;
-  syncDimensionsFromScale();
+function applyResize(resizeForEntry) {
+  const active = getActiveEntry();
+  if (!active) return;
+  const targets = sizeScope.value === "selected"
+    ? state.files.filter((entry) => entry.selected)
+    : [active];
+  targets.forEach((entry) => { entry.resize = resizeForEntry(entry); });
   updateDimensionInputs();
   updateDimInfo();
-  if (refreshPreview) schedulePreview();
+  schedulePreview();
   scheduleEstimate();
+}
+
+function applyScale(percent) {
+  const factor = Math.min(200, Math.max(5, percent)) / 100;
+  const resize = factor === 1 ? originalResize : { w: { factor }, h: { factor } };
+  applyResize(() => resize);
+}
+
+function applyPixels(axis, pixels, proportional) {
+  const rule = { axis, pixels: Math.max(1, Math.round(pixels)) };
+  applyResize((entry) => proportional ? { w: rule, h: rule } : { ...entry.resize, [axis]: rule });
 }
 
 function commitScaleInput() {
   const n = parsePositive(scaleInput.value);
-  if (n === null) {
-    updateDimensionInputs();
-    return;
-  }
-  applyScale(n);
+  if (n === null) updateDimensionInputs();
+  else applyScale(n);
 }
 
-function commitWidthInput() {
-  if (!state.naturalWidth) return;
-  const n = parsePositive(widthInput.value);
-  if (n === null) {
-    updateDimensionInputs();
-    return;
-  }
-  const w = Math.max(1, Math.round(n));
-  state.targetWidth = w;
-  if (state.lockAspect) {
-    state.targetHeight = Math.max(1, Math.round(w * aspectRatio()));
-  }
-  syncScaleFromDimensions();
-  updateDimensionInputs();
-  updateDimInfo();
-  schedulePreview();
-  scheduleEstimate();
-}
-
-function commitHeightInput() {
-  if (!state.naturalWidth) return;
-  const n = parsePositive(heightInput.value);
-  if (n === null) {
-    updateDimensionInputs();
-    return;
-  }
-  const h = Math.max(1, Math.round(n));
-  state.targetHeight = h;
-  if (state.lockAspect) {
-    state.targetWidth = Math.max(1, Math.round(h / aspectRatio()));
-  }
-  syncScaleFromDimensions();
-  updateDimensionInputs();
-  updateDimInfo();
-  schedulePreview();
-  scheduleEstimate();
+function commitDimensionInput(axis, input) {
+  const n = parsePositive(input.value);
+  if (n === null) updateDimensionInputs();
+  else applyPixels(axis, n, state.lockAspect);
 }
 
 function bindNumericField(input, onCommit) {
+  let valueOnFocus;
+  input.addEventListener("focus", () => { valueOnFocus = input.value; });
+  let submitted = false;
   input.addEventListener("keydown", (e) => {
     if (e.key === "Enter") {
       e.preventDefault();
+      submitted = true;
       input.blur();
     }
   });
   input.addEventListener("blur", () => {
+    const shouldCommit = submitted || input.value !== valueOnFocus;
+    submitted = false;
     if (state.updatingInputs) return;
-    onCommit();
+    if (shouldCommit) onCommit();
+    else updateDimensionInputs();
   });
 }
 
@@ -1293,22 +1278,29 @@ scaleSlider.addEventListener("input", () => {
 });
 
 bindNumericField(scaleInput, commitScaleInput);
-bindNumericField(widthInput, commitWidthInput);
-bindNumericField(heightInput, commitHeightInput);
+bindNumericField(widthInput, () => commitDimensionInput("w", widthInput));
+bindNumericField(heightInput, () => commitDimensionInput("h", heightInput));
 
 lockAspectCheck.addEventListener("change", () => {
   state.lockAspect = lockAspectCheck.checked;
-  if (state.lockAspect) syncDimensionsFromScale();
-  updateDimensionInputs();
 });
 
 document.querySelectorAll("[data-scale]").forEach((btn) => {
   btn.addEventListener("click", () => applyScale(Number(btn.dataset.scale)));
 });
 
+quickWidths.forEach((btn) => {
+  btn.addEventListener("click", () => applyPixels("w", Number(btn.dataset.width), true));
+});
+
+keepSize.addEventListener("click", () => {
+  applyResize(() => originalResize);
+});
+
 function updateQualityRowVisibility() {
   const show = state.format === "image/jpeg" || state.format === "image/webp";
   qualityRow.classList.toggle("hidden", !show);
+  qualitySlider.hidden = !show;
   document.querySelector(".compress-presets")?.classList.toggle("hidden", !show);
   if (qualityHint) {
     if (state.format === "image/png") {
@@ -1316,16 +1308,12 @@ function updateQualityRowVisibility() {
     } else if (state.format === "image/webp") {
       qualityHint.textContent = "WebP 常比 JPEG 小 25～40%，色彩通常仍佳。";
     } else {
-      const previewNote =
-        state.format === "image/png"
-          ? ""
-          : "";
       qualityHint.textContent =
         state.quality >= 0.9
-          ? `畫質優先${previewNote}`
+          ? "畫質優先"
           : state.quality >= 0.82
-            ? `平衡${previewNote}`
-            : `小檔案${previewNote}`;
+            ? "平衡"
+            : "小檔案";
     }
   }
 }
@@ -1347,7 +1335,7 @@ function updateQualityUI() {
 }
 
 function setQuality(percent) {
-  const q = Math.min(100, Math.max(60, percent));
+  const q = Math.min(100, Math.max(1, percent));
   const newQuality = q / 100;
   const activeEntry = getActiveEntry();
   const targets = activeEntry?.selected

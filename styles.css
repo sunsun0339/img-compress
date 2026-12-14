@@ -731,3 +731,49 @@ input[type="range"] {
 #estimateHint.computing {
   color: var(--accent);
 }
+
+.size-scope-row,
+.keep-size-row {
+  margin-bottom: 0.65rem;
+}
+
+.size-scope-row select {
+  max-width: 65%;
+  padding: 0.3rem 0.45rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+}
+
+.quick-width {
+  margin: 0.55rem 0 0.75rem;
+}
+
+.quick-width-label {
+  display: block;
+  margin-bottom: 0.35rem;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+.quick-width .preset-row {
+  flex-wrap: wrap;
+}
+
+.btn-ghost.quick-width-primary {
+  background: #233660;
+  border-color: #526fb6;
+  color: #dce6ff;
+}
+
+.btn-ghost.quick-width-primary:not(:disabled):hover {
+  background: #304a80;
+  border-color: var(--accent-hover);
+}
+
+#keepOriginalRow[hidden],
+#qualitySlider[hidden] {
+  display: none;
+}
